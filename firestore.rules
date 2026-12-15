@@ -1,0 +1,574 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Health-check document for startup getDocFromServer connectivity test
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // --- Pillar 3: Hardened Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function emailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && emailVerified() && (
+        request.auth.token.email == 'coolbhaskar2@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTrade(trade) {
+      return trade in [
+        'Electrician',
+        'Plumber',
+        'Painter',
+        'Cook',
+        'Driver',
+        'Civil Mason',
+        'Gardener',
+        'Manufacturing & Factory',
+        'Nurse/Medical Staff',
+        'Carpenter',
+        'Housekeeping',
+        'Security'
+      ];
+    }
+
+    // --- Pillar 2: Entity Validation Blueprints (no existing()/diff() inside helpers) ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'phone', 'area', 'role', 'preferredLang', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'phone', 'area', 'role', 'preferredLang', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.phone is string && data.phone.size() <= 20
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 80
+        && data.role in ['customer', 'worker', 'admin']
+        && data.preferredLang in ['en', 'hi']
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorker(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'trade', 'area', 'yearsExperience', 'bio',
+          'experienceSummary', 'skills', 'emoji', 'isAvailableToday',
+          'verificationStatus', 'baselineRating', 'baselineReviews',
+          'sample', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'trade', 'area', 'yearsExperience', 'bio',
+          'experienceSummary', 'skills', 'emoji', 'isAvailableToday',
+          'verificationStatus', 'baselineRating', 'baselineReviews',
+          'sample', 'photoUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidTrade(data.trade)
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 80
+        && data.yearsExperience is int && data.yearsExperience >= 0 && data.yearsExperience <= 65
+        && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 600
+        && data.experienceSummary is string && data.experienceSummary.size() <= 200
+        && data.skills is list && data.skills.size() >= 1 && data.skills.size() <= 10 && data.skills[0] is string && data.skills[0].size() >= 1 && data.skills[0].size() <= 40
+        && data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16
+        && data.isAvailableToday is bool
+        && data.verificationStatus in ['pending', 'verified', 'suspended']
+        && (data.baselineRating is float || data.baselineRating is int) && data.baselineRating >= 0 && data.baselineRating <= 5
+        && data.baselineReviews is int && data.baselineReviews >= 0 && data.baselineReviews <= 10000
+        && data.sample is bool
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerPhoto(data) {
+      return data.keys().hasAll(['workerId', 'ownerUid', 'imageUrl', 'caption', 'alt', 'createdAt'])
+        && data.keys().hasOnly(['workerId', 'ownerUid', 'imageUrl', 'caption', 'alt', 'createdAt'])
+        && isValidId(data.workerId)
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 500
+        && data.caption is string && data.caption.size() >= 2 && data.caption.size() <= 140
+        && data.alt is string && data.alt.size() >= 2 && data.alt.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll([
+          'customerUid', 'customerName', 'title', 'trade', 'area', 'urgency',
+          'details', 'status', 'assignedWorkerId', 'assignedWorkerName',
+          'responseCount', 'sample', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'customerUid', 'customerName', 'title', 'trade', 'area', 'urgency',
+          'details', 'status', 'assignedWorkerId', 'assignedWorkerName',
+          'responseCount', 'sample', 'createdAt', 'updatedAt'
+        ])
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && isValidTrade(data.trade)
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 80
+        && data.urgency in ['Today', 'This week', 'Flexible']
+        && data.details is string && data.details.size() >= 5 && data.details.size() <= 1000
+        && data.status in ['open', 'assigned', 'complete', 'completed', 'cancelled', 'removed']
+        && data.assignedWorkerId is string && data.assignedWorkerId.size() <= 128
+        && data.assignedWorkerName is string && data.assignedWorkerName.size() <= 80
+        && data.responseCount is int && data.responseCount >= 0 && data.responseCount <= 500
+        && data.sample is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequestResponse(data) {
+      return data.keys().hasAll([
+          'requestId', 'requestCustomerUid', 'workerId', 'workerUid',
+          'workerName', 'workerTrade', 'message', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'requestCustomerUid', 'workerId', 'workerUid',
+          'workerName', 'workerTrade', 'message', 'status', 'createdAt'
+        ])
+        && isValidId(data.requestId)
+        && data.requestCustomerUid is string && data.requestCustomerUid.size() >= 1 && data.requestCustomerUid.size() <= 128
+        && isValidId(data.workerId)
+        && data.workerUid is string && data.workerUid.size() >= 1 && data.workerUid.size() <= 128
+        && data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 80
+        && isValidTrade(data.workerTrade)
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 1000
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRequestMessage(data) {
+      return data.keys().hasAll([
+          'responseId', 'requestId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'responseId', 'requestId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ])
+        && isValidId(data.responseId)
+        && isValidId(data.requestId)
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.senderRole in ['customer', 'worker']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDirectInquiry(data) {
+      return data.keys().hasAll(['customerUid', 'customerName', 'workerId', 'workerUid', 'workerName', 'details', 'status', 'createdAt'])
+        && data.keys().hasOnly(['customerUid', 'customerName', 'workerId', 'workerUid', 'workerName', 'details', 'status', 'createdAt'])
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && isValidId(data.workerId)
+        && data.workerUid is string && data.workerUid.size() >= 1 && data.workerUid.size() <= 128
+        && data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 80
+        && data.details is string && data.details.size() >= 5 && data.details.size() <= 1000
+        && data.status in ['new', 'viewed', 'closed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['workerId', 'customerUid', 'customerName', 'rating', 'comment', 'isHidden', 'createdAt'])
+        && data.keys().hasOnly(['workerId', 'customerUid', 'customerName', 'rating', 'comment', 'isHidden', 'createdAt'])
+        && isValidId(data.workerId)
+        && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
+        && data.isHidden is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSavedWorker(data) {
+      return data.keys().hasAll(['userUid', 'workerId', 'createdAt'])
+        && data.keys().hasOnly(['userUid', 'workerId', 'createdAt'])
+        && data.userUid is string && data.userUid.size() >= 1 && data.userUid.size() <= 128
+        && isValidId(data.workerId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 40
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.grantedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Users (PII isolated to owner and admins)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isSignedIn() && emailVerified()
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role in ['customer', 'worker']) ||
+          isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isSignedIn() && emailVerified()
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'area', 'role', 'preferredLang', 'photoUrl', 'updatedAt'])
+            && (
+              incoming().role == existing().role ||
+              (existing().role in ['customer', 'worker'] && incoming().role in ['customer', 'worker'])
+            )
+          )
+        );
+    }
+
+    // Admin registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isAdmin() && isValidAdminMarker(incoming()) && incoming().uid == uid && incoming().grantedAt == request.time;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // Public Skilled Worker Directory Profiles (zero PII)
+    match /workers/{workerId} {
+      allow get: if isValidId(workerId);
+      allow list: if true;
+      allow create: if isValidId(workerId)
+        && isSignedIn() && emailVerified()
+        && isValidWorker(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && incoming().verificationStatus == 'pending'
+            && incoming().baselineRating == 0
+            && incoming().baselineReviews == 0
+            && incoming().sample == false
+          )
+        );
+      allow update: if isValidId(workerId)
+        && isSignedIn() && emailVerified()
+        && isValidWorker(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'trade', 'area', 'yearsExperience', 'bio',
+              'experienceSummary', 'skills', 'emoji', 'isAvailableToday', 'photoUrl', 'updatedAt'
+            ])
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().baselineRating == existing().baselineRating
+            && incoming().baselineReviews == existing().baselineReviews
+            && incoming().sample == existing().sample
+          )
+        );
+      allow delete: if isValidId(workerId) && isAdmin();
+    }
+
+    // Worker Portfolio Photos
+    match /workerPhotos/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if true;
+      allow create: if isValidId(photoId)
+        && isSignedIn() && emailVerified()
+        && isValidWorkerPhoto(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workers/$(incoming().workerId))
+        && (
+          isAdmin() ||
+          (
+            incoming().ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/workers/$(incoming().workerId)).data.ownerUid == request.auth.uid
+          )
+        );
+      allow delete: if isValidId(photoId)
+        && isSignedIn() && emailVerified()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // Customer Service Requests
+    match /serviceRequests/{requestId} {
+      allow get: if isValidId(requestId);
+      allow list: if true;
+      allow create: if isValidId(requestId)
+        && isSignedIn() && emailVerified()
+        && isValidServiceRequest(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().customerUid == request.auth.uid
+            && incoming().status == 'open'
+            && incoming().assignedWorkerId == ''
+            && incoming().assignedWorkerName == ''
+            && incoming().responseCount == 0
+            && incoming().sample == false
+          )
+        );
+      allow update: if isValidId(requestId)
+        && isSignedIn() && emailVerified()
+        && isValidServiceRequest(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == 'assigned'
+            && isValidId(incoming().assignedWorkerId)
+            && incoming().assignedWorkerName.size() >= 1
+            && exists(/databases/$(database)/documents/workers/$(incoming().assignedWorkerId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedWorkerId', 'assignedWorkerName', 'updatedAt'])
+          ) ||
+          (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == 'cancelled'
+            && incoming().assignedWorkerId == ''
+            && incoming().assignedWorkerName == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedWorkerId', 'assignedWorkerName', 'updatedAt'])
+          ) ||
+          (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'cancelled'
+            && incoming().status == 'open'
+            && incoming().assignedWorkerId == ''
+            && incoming().assignedWorkerName == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedWorkerId', 'assignedWorkerName', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'assigned'
+            && incoming().status in ['complete', 'completed']
+            && incoming().assignedWorkerId == existing().assignedWorkerId
+            && incoming().assignedWorkerName == existing().assignedWorkerName
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              existing().customerUid == request.auth.uid ||
+              (
+                isValidId(existing().assignedWorkerId)
+                && exists(/databases/$(database)/documents/workers/$(existing().assignedWorkerId))
+                && get(/databases/$(database)/documents/workers/$(existing().assignedWorkerId)).data.ownerUid == request.auth.uid
+              )
+            )
+          ) ||
+          (
+            existing().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['responseCount', 'updatedAt'])
+            && incoming().responseCount == existing().responseCount + 1
+          )
+        );
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // Service Professional Responses to Service Requests (restricted to participants + admin)
+    match /requestResponses/{responseId} {
+      allow get: if isValidId(responseId) && isSignedIn() && (
+        existing().workerUid == request.auth.uid ||
+        existing().requestCustomerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.workerUid == request.auth.uid ||
+        resource.data.requestCustomerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(responseId)
+        && isSignedIn() && emailVerified()
+        && isValidRequestResponse(incoming())
+        && incoming().workerUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workers/$(incoming().workerId))
+        && get(/databases/$(database)/documents/workers/$(incoming().workerId)).data.ownerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/serviceRequests/$(incoming().requestId))
+        && get(/databases/$(database)/documents/serviceRequests/$(incoming().requestId)).data.customerUid == incoming().requestCustomerUid
+        && get(/databases/$(database)/documents/serviceRequests/$(incoming().requestId)).data.status == 'open';
+      allow update: if isValidId(responseId)
+        && isSignedIn() && emailVerified()
+        && isValidRequestResponse(incoming())
+        && incoming().requestId == existing().requestId
+        && incoming().workerUid == existing().workerUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            existing().requestCustomerUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status in ['accepted', 'declined']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+        );
+
+      // Private 1-to-1 communication messages inside a response thread
+      match /messages/{messageId} {
+        allow get, list: if isValidId(responseId) && isSignedIn() && (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/requestResponses/$(responseId))
+            && (
+              get(/databases/$(database)/documents/requestResponses/$(responseId)).data.requestCustomerUid == request.auth.uid ||
+              get(/databases/$(database)/documents/requestResponses/$(responseId)).data.workerUid == request.auth.uid
+            )
+          )
+        );
+        allow create: if isValidId(responseId) && isValidId(messageId)
+          && isSignedIn() && emailVerified()
+          && isValidRequestMessage(incoming())
+          && incoming().responseId == responseId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/requestResponses/$(responseId))
+          && get(/databases/$(database)/documents/requestResponses/$(responseId)).data.requestId == incoming().requestId
+          && (
+            (get(/databases/$(database)/documents/requestResponses/$(responseId)).data.requestCustomerUid == request.auth.uid && incoming().senderRole == 'customer') ||
+            (get(/databases/$(database)/documents/requestResponses/$(responseId)).data.workerUid == request.auth.uid && incoming().senderRole == 'worker')
+          )
+          && exists(/databases/$(database)/documents/serviceRequests/$(incoming().requestId))
+          && get(/databases/$(database)/documents/serviceRequests/$(incoming().requestId)).data.status == 'open';
+      }
+    }
+
+    // Direct Inquiries to a Specific Worker (restricted to participants + admin)
+    match /directInquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isSignedIn() && (
+        existing().customerUid == request.auth.uid ||
+        existing().workerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.customerUid == request.auth.uid ||
+        resource.data.workerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(inquiryId)
+        && isSignedIn() && emailVerified()
+        && isValidDirectInquiry(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workers/$(incoming().workerId));
+      allow update: if isValidId(inquiryId)
+        && isSignedIn() && emailVerified()
+        && isValidDirectInquiry(incoming())
+        && incoming().customerUid == existing().customerUid
+        && incoming().workerId == existing().workerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            existing().workerUid == request.auth.uid
+            && incoming().status in ['viewed', 'closed']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+        );
+    }
+
+    // Customer Reviews (visible reviews public; hidden restricted to author/admin)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        existing().isHidden == false ||
+        isAdmin() ||
+        (isSignedIn() && existing().customerUid == request.auth.uid)
+      );
+      allow list: if (
+        resource.data.isHidden == false ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.customerUid == request.auth.uid)
+      );
+      allow create: if isValidId(reviewId)
+        && isSignedIn() && emailVerified()
+        && isValidReview(incoming())
+        && incoming().customerUid == request.auth.uid
+        && incoming().isHidden == false
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workers/$(incoming().workerId));
+      allow update: if isValidId(reviewId)
+        && isAdmin()
+        && isValidReview(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isHidden']);
+    }
+
+    // Saved Workers (Bookmarks)
+    match /savedWorkers/{saveId} {
+      allow get: if isValidId(saveId) && isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(saveId)
+        && isSignedIn() && emailVerified()
+        && isValidSavedWorker(incoming())
+        && incoming().userUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/workers/$(incoming().workerId));
+      allow delete: if isValidId(saveId) && isSignedIn() && (existing().userUid == request.auth.uid || isAdmin());
+    }
+
+    // Admin Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+  }
+}

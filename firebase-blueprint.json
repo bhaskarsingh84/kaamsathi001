@@ -1,0 +1,312 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated KaamSaathi user profile with role-based access control and PII isolation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "area": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["customer", "worker", "admin"] },
+        "preferredLang": { "type": "string", "enum": ["en", "hi"] },
+        "photoUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "phone", "area", "role", "preferredLang", "createdAt", "updatedAt"]
+    },
+    "WorkerProfile": {
+      "title": "WorkerProfile",
+      "description": "Publicly discoverable skilled professional work profile without private PII.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "trade": {
+          "type": "string",
+          "enum": [
+            "Electrician",
+            "Plumber",
+            "Painter",
+            "Cook",
+            "Driver",
+            "Civil Mason",
+            "Gardener",
+            "Manufacturing & Factory",
+            "Nurse/Medical Staff",
+            "Carpenter",
+            "Housekeeping",
+            "Security"
+          ]
+        },
+        "area": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "yearsExperience": { "type": "integer" },
+        "bio": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "experienceSummary": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "skills": { "type": "array" },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "isAvailableToday": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "verified", "suspended"] },
+        "baselineRating": { "type": "number" },
+        "baselineReviews": { "type": "integer" },
+        "sample": { "type": "boolean" },
+        "photoUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "name",
+        "trade",
+        "area",
+        "yearsExperience",
+        "bio",
+        "experienceSummary",
+        "skills",
+        "emoji",
+        "isAvailableToday",
+        "verificationStatus",
+        "baselineRating",
+        "baselineReviews",
+        "sample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkerPhoto": {
+      "title": "WorkerPhoto",
+      "description": "Portfolio photograph linked to a skilled worker profile.",
+      "type": "object",
+      "properties": {
+        "workerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "caption": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "alt": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workerId", "ownerUid", "imageUrl", "caption", "alt", "createdAt"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Customer work requirement posted to the local request board.",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "trade": {
+          "type": "string",
+          "enum": [
+            "Electrician",
+            "Plumber",
+            "Painter",
+            "Cook",
+            "Driver",
+            "Civil Mason",
+            "Gardener",
+            "Manufacturing & Factory",
+            "Nurse/Medical Staff",
+            "Carpenter",
+            "Housekeeping",
+            "Security"
+          ]
+        },
+        "area": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "urgency": { "type": "string", "enum": ["Today", "This week", "Flexible"] },
+        "details": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "assigned", "complete", "completed", "cancelled", "removed"] },
+        "assignedWorkerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "assignedWorkerName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "responseCount": { "type": "integer" },
+        "sample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerUid",
+        "customerName",
+        "title",
+        "trade",
+        "area",
+        "urgency",
+        "details",
+        "status",
+        "assignedWorkerId",
+        "assignedWorkerName",
+        "responseCount",
+        "sample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RequestResponse": {
+      "title": "RequestResponse",
+      "description": "Response sent by a skilled professional to a customer service request.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestCustomerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "workerTrade": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId",
+        "requestCustomerUid",
+        "workerId",
+        "workerUid",
+        "workerName",
+        "workerTrade",
+        "message",
+        "status",
+        "createdAt"
+      ]
+    },
+    "RequestMessage": {
+      "title": "RequestMessage",
+      "description": "Private 1-to-1 message between customer and service professional inside an open request response thread.",
+      "type": "object",
+      "properties": {
+        "responseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderRole": { "type": "string", "enum": ["customer", "worker"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["responseId", "requestId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "DirectInquiry": {
+      "title": "DirectInquiry",
+      "description": "Direct work inquiry sent by a customer to a specific worker profile.",
+      "type": "object",
+      "properties": {
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "workerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["new", "viewed", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerUid",
+        "customerName",
+        "workerId",
+        "workerUid",
+        "workerName",
+        "details",
+        "status",
+        "createdAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer rating and review for a skilled worker.",
+      "type": "object",
+      "properties": {
+        "workerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "isHidden": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workerId", "customerUid", "customerName", "rating", "comment", "isHidden", "createdAt"]
+    },
+    "SavedWorker": {
+      "title": "SavedWorker",
+      "description": "Bookmark linking an authenticated user to a saved worker profile.",
+      "type": "object",
+      "properties": {
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userUid", "workerId", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative moderation and verification audit record.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted administrator membership marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account documents containing email, phone, and role."
+    },
+    "/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/WorkerProfile" },
+      "description": "Publicly readable skilled worker profiles without PII."
+    },
+    "/workerPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/WorkerPhoto" },
+      "description": "Publicly readable work portfolio photos."
+    },
+    "/serviceRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ServiceRequest" },
+      "description": "Local customer service requests board."
+    },
+    "/requestResponses/{responseId}": {
+      "schema": { "$ref": "#/entities/RequestResponse" },
+      "description": "Service professional responses readable only by the responder, request owner, or admins."
+    },
+    "/requestResponses/{responseId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RequestMessage" },
+      "description": "Private 1-to-1 communication messages between the customer and service professional for an open request."
+    },
+    "/directInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/DirectInquiry" },
+      "description": "Direct inquiries readable only by sender customer, target worker, or admins."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer reviews for workers; hidden reviews restricted to author and admins."
+    },
+    "/savedWorkers/{saveId}": {
+      "schema": { "$ref": "#/entities/SavedWorker" },
+      "description": "Per-user saved worker bookmarks."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Admin-only audit trail."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin UID registry."
+    }
+  }
+}

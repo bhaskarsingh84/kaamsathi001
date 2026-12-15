@@ -1,0 +1,6 @@
+{
+  "name": "KaamSaathi",
+  "description": "Local skilled professionals marketplace, work portfolios, customer requests, and admin verification portal.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

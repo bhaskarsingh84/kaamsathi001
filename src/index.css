@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --ks-canvas: #f7f6f2;
+  --ks-surface: #ffffff;
+  --ks-subtle: #f0eee8;
+  --ks-border: #e5e6df;
+  --ks-ink: #172b26;
+  --ks-muted: #5e6d67;
+  --ks-emerald: #176b50;
+  --ks-emerald-soft: #e6f1eb;
+  --ks-terracotta: #c26537;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--ks-canvas);
+    color: var(--ks-ink);
+    font-family: "DM Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+    text-wrap: balance;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--ks-canvas);
+    color: var(--ks-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
