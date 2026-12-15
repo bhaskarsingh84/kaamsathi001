@@ -131,6 +131,20 @@ export const serviceRequestInputSchema = z.object({
   area: z.string().trim().min(FIELD_LIMITS.areaMin).max(FIELD_LIMITS.areaMax),
   urgency: z.enum(URGENCY_OPTIONS),
   details: z.string().trim().min(FIELD_LIMITS.detailsMin).max(FIELD_LIMITS.detailsMax),
+  photoUrls: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(5)
+        .max(FIELD_LIMITS.imageUrlMax)
+        .refine((val) => isSafePhotoUrl(val), {
+          message: 'Uploaded photo must be a valid image URL.',
+        }),
+    )
+    .max(4)
+    .optional()
+    .default([]),
 });
 
 export const requestResponseInputSchema = z.object({
@@ -144,6 +158,10 @@ export const directInquiryInputSchema = z.object({
 export const reviewInputSchema = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(FIELD_LIMITS.commentMin).max(FIELD_LIMITS.commentMax),
+});
+
+export const reviewReplyInputSchema = z.object({
+  reply: z.string().trim().min(2).max(FIELD_LIMITS.commentMax),
 });
 
 export const requestMessageInputSchema = z.object({
@@ -207,6 +225,9 @@ export interface ServiceRequest {
   status: RequestStatus;
   assignedWorkerId: string;
   assignedWorkerName: string;
+  taggedWorkerIds?: string[];
+  taggedWorkerNames?: string[];
+  photoUrls?: string[];
   responseCount: number;
   sample: boolean;
   isBaselineOnly?: boolean;
@@ -257,6 +278,11 @@ export interface WorkerReview {
   customerName: string;
   rating: number;
   comment: string;
+  requestId?: string;
+  requestTitle?: string;
+  workerReply?: string;
+  workerReplyByUid?: string;
+  workerReplyAt?: string;
   isHidden: boolean;
   createdAt?: string;
 }

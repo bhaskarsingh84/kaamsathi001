@@ -10,6 +10,7 @@ import {
   isRequestComplete,
   isSafePhotoUrl,
   requestMessageInputSchema,
+  reviewReplyInputSchema,
   serviceRequestInputSchema,
   userUpdateSchema,
   workerProfileInputSchema,
@@ -19,6 +20,7 @@ import {
   findNearestGurugramSector,
   isRequestRelevantToWorker,
   matchesTradeOrText,
+  searchRelevantWorkers,
 } from '../src/shared/location.ts';
 
 test('computeWorkerRating combines baseline and visible reviews while ignoring hidden reviews', () => {
@@ -202,4 +204,92 @@ test('location, search normalization, and worker skill relevance helpers match a
   );
   assert.equal(nonMatch.relevant, false);
 });
+
+test('serviceRequestInputSchema validates photoUrls limit/safety and reviewReplyInputSchema enforces reply length', () => {
+  const validWithPhotos = serviceRequestInputSchema.safeParse({
+    title: 'Replace leaking kitchen tap',
+    trade: 'Plumber',
+    area: 'Sector 56',
+    urgency: 'Today',
+    details: 'Need urgent mixer tap replacement.',
+    photoUrls: ['/uploads/work-photos/tap1.png', '/uploads/work-photos/tap2.png'],
+  });
+  assert.equal(validWithPhotos.success, true);
+
+  const tooManyPhotos = serviceRequestInputSchema.safeParse({
+    title: 'Replace leaking kitchen tap',
+    trade: 'Plumber',
+    area: 'Sector 56',
+    urgency: 'Today',
+    details: 'Need urgent mixer tap replacement.',
+    photoUrls: [
+      '/uploads/work-photos/1.png',
+      '/uploads/work-photos/2.png',
+      '/uploads/work-photos/3.png',
+      '/uploads/work-photos/4.png',
+      '/uploads/work-photos/5.png',
+    ],
+  });
+  assert.equal(tooManyPhotos.success, false);
+
+  const unsafePhoto = serviceRequestInputSchema.safeParse({
+    title: 'Replace leaking kitchen tap',
+    trade: 'Plumber',
+    area: 'Sector 56',
+    urgency: 'Today',
+    details: 'Need urgent mixer tap replacement.',
+    photoUrls: ['javascript:alert(1)'],
+  });
+  assert.equal(unsafePhoto.success, false);
+
+  assert.equal(reviewReplyInputSchema.safeParse({ reply: 'Thank you!' }).success, true);
+  assert.equal(reviewReplyInputSchema.safeParse({ reply: 'x' }).success, false);
+});
+
+test('searchRelevantWorkers prioritizes matching trade, area, skills, and supports trade-only filtering', () => {
+  const samplePros = [
+    {
+      id: 'w1',
+      name: 'Vikram Singh',
+      trade: 'Plumber',
+      area: 'Sector 45',
+      skills: ['Leak repair', 'Geysers'],
+      bio: 'Residential plumbing specialist.',
+      isAvailableToday: true,
+      verificationStatus: 'verified',
+    },
+    {
+      id: 'w2',
+      name: 'Ramesh Kumar',
+      trade: 'Electrician',
+      area: 'Sector 56',
+      skills: ['Switchboards', 'Wiring'],
+      bio: 'Residential electrician for Sector 56.',
+      isAvailableToday: true,
+      verificationStatus: 'verified',
+    },
+    {
+      id: 'w3',
+      name: 'Anil Sharma',
+      trade: 'Electrician',
+      area: 'DLF Phase 1',
+      skills: ['Inverter', 'MCB'],
+      bio: 'Fast MCB troubleshooting.',
+      isAvailableToday: false,
+      verificationStatus: 'verified',
+    },
+  ];
+
+  const ranked = searchRelevantWorkers(samplePros, '', 'Electrician', 'Sector 56', false);
+  assert.equal(ranked[0].id, 'w2');
+  assert.equal(ranked[1].id, 'w3');
+  assert.equal(ranked[2].id, 'w1');
+
+  const onlyElectricians = searchRelevantWorkers(samplePros, 'mcb', 'Electrician', 'Sector 56', true);
+  assert.deepEqual(
+    onlyElectricians.map((w) => w.id),
+    ['w3'],
+  );
+});
+
 

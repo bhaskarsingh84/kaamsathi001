@@ -121,6 +121,9 @@
         "status": { "type": "string", "enum": ["open", "assigned", "complete", "completed", "cancelled", "removed"] },
         "assignedWorkerId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "assignedWorkerName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "taggedWorkerIds": { "type": "array" },
+        "taggedWorkerNames": { "type": "array" },
+        "photoUrls": { "type": "array" },
         "responseCount": { "type": "integer" },
         "sample": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -212,7 +215,7 @@
     },
     "Review": {
       "title": "Review",
-      "description": "Customer rating and review for a skilled worker.",
+      "description": "Customer rating and review for a skilled Service Professional, with optional completion request link and professional response.",
       "type": "object",
       "properties": {
         "workerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -220,6 +223,11 @@
         "customerName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "rating": { "type": "integer" },
         "comment": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "workerReply": { "type": "string", "minLength": 2, "maxLength": 800 },
+        "workerReplyByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "workerReplyAt": { "type": "string", "format": "date-time" },
         "isHidden": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },

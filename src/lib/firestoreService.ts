@@ -270,6 +270,11 @@ export async function fetchVisibleReviews(isAdminUser: boolean): Promise<WorkerR
         customerName: data.customerName,
         rating: Number(data.rating),
         comment: data.comment,
+        requestId: typeof data.requestId === 'string' ? data.requestId : undefined,
+        requestTitle: typeof data.requestTitle === 'string' ? data.requestTitle : undefined,
+        workerReply: typeof data.workerReply === 'string' ? data.workerReply : undefined,
+        workerReplyByUid: typeof data.workerReplyByUid === 'string' ? data.workerReplyByUid : undefined,
+        workerReplyAt: toIso(data.workerReplyAt),
         isHidden: Boolean(data.isHidden),
         createdAt: toIso(data.createdAt),
       };
@@ -297,6 +302,9 @@ export async function fetchServiceRequests(): Promise<ServiceRequest[]> {
         status: data.status as RequestStatus,
         assignedWorkerId: data.assignedWorkerId || '',
         assignedWorkerName: data.assignedWorkerName || '',
+        taggedWorkerIds: Array.isArray(data.taggedWorkerIds) ? (data.taggedWorkerIds as string[]) : [],
+        taggedWorkerNames: Array.isArray(data.taggedWorkerNames) ? (data.taggedWorkerNames as string[]) : [],
+        photoUrls: Array.isArray(data.photoUrls) ? (data.photoUrls as string[]) : [],
         responseCount: Number(data.responseCount || 0),
         sample: Boolean(data.sample),
         isBaselineOnly: false,
@@ -442,9 +450,11 @@ export async function createServiceRequest(
     area: string;
     urgency: UrgencyOption;
     details: string;
+    photoUrls?: string[];
   },
 ): Promise<string> {
   const requestId = makeDocId('req');
+  const safePhotos = (input.photoUrls || []).filter((url) => isSafePhotoUrl(url)).slice(0, 4);
   try {
     await setDoc(doc(db, 'serviceRequests', requestId), {
       customerUid,
@@ -457,6 +467,9 @@ export async function createServiceRequest(
       status: 'open',
       assignedWorkerId: '',
       assignedWorkerName: '',
+      taggedWorkerIds: [],
+      taggedWorkerNames: [],
+      ...(safePhotos.length > 0 ? { photoUrls: safePhotos } : {}),
       responseCount: 0,
       sample: false,
       createdAt: serverTimestamp(),
@@ -575,13 +588,56 @@ export async function assignResponseToRequest(response: RequestResponse): Promis
   }
 }
 
-export async function tagAndAssignWorkerToRequest(
+export async function toggleTagWorkerOnRequest(
+  request: ServiceRequest,
+  worker: WorkerProfile,
+): Promise<{ tagged: boolean; taggedWorkerIds: string[]; taggedWorkerNames: string[] }> {
+  if (request.status !== 'open') {
+    throw new Error('Only Open requests can tag Service Professionals.');
+  }
+  if (worker.isBaselineOnly) {
+    throw new Error('This showcase profile must be synced to Firestore by an Admin before tagging.');
+  }
+  const currentIds = request.taggedWorkerIds || [];
+  const currentNames = request.taggedWorkerNames || [];
+  const existingIdx = currentIds.indexOf(worker.id);
+
+  let nextIds: string[];
+  let nextNames: string[];
+  let tagged: boolean;
+
+  if (existingIdx >= 0) {
+    nextIds = currentIds.filter((_, idx) => idx !== existingIdx);
+    nextNames = currentNames.filter((_, idx) => idx !== existingIdx);
+    tagged = false;
+  } else {
+    if (currentIds.length >= 10) {
+      throw new Error('You can tag up to 10 Service Professionals on a single Open request.');
+    }
+    nextIds = [...currentIds, worker.id];
+    nextNames = [...currentNames, worker.name.slice(0, 80)];
+    tagged = true;
+  }
+
+  try {
+    await updateDoc(doc(db, 'serviceRequests', request.id), {
+      taggedWorkerIds: nextIds,
+      taggedWorkerNames: nextNames,
+      updatedAt: serverTimestamp(),
+    });
+    return { tagged, taggedWorkerIds: nextIds, taggedWorkerNames: nextNames };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `serviceRequests/${request.id}`);
+  }
+}
+
+export async function assignWorkerToRequest(
   request: ServiceRequest,
   worker: WorkerProfile,
   matchingPendingResponse?: RequestResponse,
 ): Promise<void> {
   if (request.status !== 'open') {
-    throw new Error('Only Open requests can be tagged and assigned.');
+    throw new Error('Only Open requests can be assigned.');
   }
   if (worker.isBaselineOnly) {
     throw new Error('This showcase profile must be synced to Firestore by an Admin before assignment.');
@@ -604,6 +660,8 @@ export async function tagAndAssignWorkerToRequest(
     handleFirestoreError(error, OperationType.UPDATE, `serviceRequests/${request.id}`);
   }
 }
+
+export const tagAndAssignWorkerToRequest = assignWorkerToRequest;
 
 export async function completeServiceRequest(requestId: string): Promise<void> {
   try {
@@ -815,6 +873,7 @@ export async function submitWorkerReview(
   customerName: string,
   rating: number,
   comment: string,
+  requestContext?: { requestId: string; requestTitle: string },
 ): Promise<void> {
   const reviewId = makeDocId('rev');
   try {
@@ -824,11 +883,33 @@ export async function submitWorkerReview(
       customerName,
       rating,
       comment,
+      ...(requestContext
+        ? {
+            requestId: requestContext.requestId,
+            requestTitle: requestContext.requestTitle.slice(0, 120),
+          }
+        : {}),
       isHidden: false,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `reviews/${reviewId}`);
+  }
+}
+
+export async function replyToWorkerReview(
+  reviewId: string,
+  workerReply: string,
+  workerReplyByUid: string,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'reviews', reviewId), {
+      workerReply: workerReply.trim().slice(0, 800),
+      workerReplyByUid,
+      workerReplyAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `reviews/${reviewId}`);
   }
 }
 

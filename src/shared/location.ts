@@ -97,3 +97,49 @@ export function isRequestRelevantToWorker(
   return { relevant: false, reason: '' };
 }
 
+export interface SearchableWorkerItem {
+  id: string;
+  name: string;
+  trade: string;
+  area: string;
+  skills: string[];
+  bio: string;
+  isAvailableToday?: boolean;
+  verificationStatus?: string;
+}
+
+export function searchRelevantWorkers<T extends SearchableWorkerItem>(
+  workers: T[],
+  searchQuery: string,
+  preferredTrade?: string,
+  preferredArea?: string,
+  onlyRelevantTrade = false,
+): T[] {
+  const q = normalizeSearchToken(searchQuery);
+  const filtered = workers.filter((w) => {
+    if (onlyRelevantTrade && preferredTrade && w.trade !== preferredTrade) {
+      const bioAndSkills = `${w.bio} ${w.skills.join(' ')}`.toLowerCase();
+      if (!bioAndSkills.includes(preferredTrade.toLowerCase())) {
+        return false;
+      }
+    }
+    if (!q) return true;
+    const haystack = `${w.name} ${w.trade} ${w.area} ${w.skills.join(' ')} ${w.bio}`.toLowerCase();
+    return matchesTradeOrText(haystack, q);
+  });
+
+  return [...filtered].sort((a, b) => {
+    const score = (w: T): number => {
+      let s = 0;
+      if (preferredTrade && w.trade === preferredTrade) s += 4;
+      if (preferredArea && matchesTradeOrText(w.area.toLowerCase(), preferredArea)) s += 2;
+      if (w.verificationStatus === 'verified') s += 1;
+      if (w.isAvailableToday) s += 1;
+      return s;
+    };
+    const diff = score(b) - score(a);
+    if (diff !== 0) return diff;
+    return a.name.localeCompare(b.name);
+  });
+}
+

@@ -6,7 +6,8 @@
 3. **Portfolio Ownership**: `/workerPhotos/{photoId}` can only be created or deleted by the owning worker of `workerId` (`get(/databases/$(database)/documents/workers/$(workerId)).data.ownerUid == request.auth.uid`) or an admin.
 4. **Immutable Ownership & Timestamps**: Ownership fields (`uid`, `ownerUid`, `customerUid`, `workerUid`, `createdAt`) cannot be reassigned after creation; `createdAt` and `updatedAt` must match `request.time`.
 5. **Path & Size Bounds**: Every document ID matches `^[a-zA-Z0-9_-]+$` (`<= 128` chars), and every string/list field enforces explicit `.size()` bounds.
-6. **Request Lifecycle & 1-to-1 Privacy**: Only `open` requests accept new responses or 1-to-1 thread messages (`/requestResponses/{responseId}/messages`); only the owning customer can cancel an `open` request or re-open a `cancelled` request; only the owning customer or assigned Service Professional can transition an `assigned` request to `complete`.
+6. **Request Lifecycle & 1-to-1 Privacy**: Only `open` requests accept new responses or 1-to-1 thread messages (`/requestResponses/{responseId}/messages`); only the owning customer can tag multiple Service Professionals (while keeping status `open`), assign an `open` request to `assigned`, cancel an `open` request, or re-open a `cancelled` request; only the owning customer or assigned Service Professional can transition an `assigned` request to `complete`.
+7. **Completed Request Reviews & Professional Replies**: Request-linked reviews require the customer to own the completed request assigned to that Service Professional; only the owning Service Professional (`workers/$(workerId).data.ownerUid == request.auth.uid`) can write `workerReply`, `workerReplyByUid`, and `workerReplyAt` on `/reviews/{reviewId}`.
 
 ## 2. Adversarial ("Dirty Dozen") Payloads
 1. Unauthenticated read of `/users/{userId}` -> `PERMISSION_DENIED`.
@@ -18,7 +19,7 @@
 7. Attacker attaching a photo to another professional's `workerId` in `/workerPhotos/{photoId}` -> `PERMISSION_DENIED`.
 8. Unverified email (`email_verified: false`) spoofing admin email -> `PERMISSION_DENIED`.
 9. Non-owner reading `/directInquiries/{inquiryId}`, `/requestResponses/{responseId}`, or `/requestResponses/{responseId}/messages/{messageId}` -> `PERMISSION_DENIED`.
-10. Customer creating `/reviews/{reviewId}` with `isHidden: true` or `rating: 99` -> `PERMISSION_DENIED`.
-11. Service Professional cancelling an `open` request or responding to an `assigned`/`cancelled` request -> `PERMISSION_DENIED`.
+10. Customer creating `/reviews/{reviewId}` with `isHidden: true`, `rating: 99`, or pre-filled `workerReply` -> `PERMISSION_DENIED`.
+11. Service Professional cancelling/tagging an `open` request, responding to an `assigned`/`cancelled` request, or replying to another professional's review -> `PERMISSION_DENIED`.
 12. Unassigned Service Professional marking an `assigned` request `complete`, or non-admin writing `/auditLogs/{logId}` -> `PERMISSION_DENIED`.
 

@@ -629,12 +629,35 @@ export function MarketplaceView({
                   </div>
                   <h3 className="text-sm font-bold text-[#172b26] mb-1.5">{req.title}</h3>
                   <p className="text-xs text-[#5e6d67] leading-relaxed">{req.details}</p>
+                  {req.photoUrls && req.photoUrls.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {req.photoUrls.map((url, idx) => (
+                        <a
+                          key={`${url}-${idx}`}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block w-16 h-16 rounded-lg overflow-hidden border border-[#e5e6df] bg-[#f7f6f2]"
+                        >
+                          <img
+                            src={url}
+                            alt={`${req.title} attachment ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-[#eff0eb] flex items-center justify-between gap-2">
                   <span className="text-xs text-[#5e6d67] font-mono-tabular">
                     {req.responseCount}{' '}
                     {req.responseCount === 1 ? t.responseSingular : t.responsesLabel}
+                    {req.taggedWorkerIds && req.taggedWorkerIds.length > 0
+                      ? ` · ${req.taggedWorkerIds.length} tagged`
+                      : ''}
                     {req.sample ? ` · ${t.sampleBadge}` : ''}
                     {' · '}
                     <strong className="text-[#172b26]">{REQUEST_STATUS_LABELS[req.status][lang]}</strong>

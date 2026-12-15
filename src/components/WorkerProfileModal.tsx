@@ -1,9 +1,20 @@
 import { useState } from 'react';
-import { Bookmark, CheckCircle2, ImageOff, Send, Star, Tag, X } from 'lucide-react';
+import {
+  Bookmark,
+  CheckCircle2,
+  ImageOff,
+  MessageSquareReply,
+  Send,
+  Star,
+  Tag,
+  UserCheck,
+  X,
+} from 'lucide-react';
 import {
   computeWorkerRating,
   directInquiryInputSchema,
   reviewInputSchema,
+  reviewReplyInputSchema,
   type Lang,
   type ServiceRequest,
   type UserProfile,
@@ -26,7 +37,9 @@ interface WorkerProfileModalProps {
   onToggleBookmark: (worker: WorkerProfile) => void;
   onSubmitInquiry: (worker: WorkerProfile, details: string) => Promise<void>;
   onSubmitReview: (worker: WorkerProfile, rating: number, comment: string) => Promise<void>;
+  onReplyToReview?: (reviewId: string, reply: string) => Promise<void>;
   onTagToRequest?: (request: ServiceRequest, worker: WorkerProfile) => Promise<void>;
+  onAssignToRequest?: (request: ServiceRequest, worker: WorkerProfile) => Promise<void>;
   onRequireSignIn: () => void;
 }
 
@@ -42,7 +55,9 @@ export function WorkerProfileModal({
   onToggleBookmark,
   onSubmitInquiry,
   onSubmitReview,
+  onReplyToReview,
   onTagToRequest,
+  onAssignToRequest,
   onRequireSignIn,
 }: WorkerProfileModalProps) {
   const t = getTranslation(lang);
@@ -50,12 +65,15 @@ export function WorkerProfileModal({
   const [submittingInquiry, setSubmittingInquiry] = useState(false);
   const [inquiryError, setInquiryError] = useState('');
   const [selectedReqId, setSelectedReqId] = useState('');
-  const [tagging, setTagging] = useState(false);
+  const [actionBusy, setActionBusy] = useState<'tag' | 'assign' | null>(null);
 
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState('');
+  const [replyDraftByRev, setReplyDraftByRev] = useState<Record<string, string>>({});
+  const [replyErrByRev, setReplyErrByRev] = useState<Record<string, string>>({});
+  const [replyBusyRevId, setReplyBusyRevId] = useState<string | null>(null);
 
   const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
 
@@ -244,46 +262,90 @@ export function WorkerProfileModal({
           )}
         </div>
 
-        {/* Tag & Assign to Customer's Open Request */}
-        {user && onTagToRequest && myOpenRequests.length > 0 && !worker.isBaselineOnly && (
-          <div className="mt-6 pt-5 border-t border-[#e5e6df]">
-            <h3 className="text-sm font-bold text-[#172b26] mb-2">{t.tagAndAssign}</h3>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <select
-                value={selectedReqId || myOpenRequests[0]?.id || ''}
-                onChange={(e) => setSelectedReqId(e.target.value)}
-                className="flex-1 rounded-xl border border-[#e5e6df] bg-white px-3 py-2 text-xs text-[#172b26]"
-              >
-                {myOpenRequests.map((req) => (
-                  <option key={req.id} value={req.id}>
-                    {req.title} ({req.area})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={tagging}
-                onClick={async () => {
-                  const targetReq =
-                    myOpenRequests.find((r) => r.id === (selectedReqId || myOpenRequests[0]?.id)) ||
-                    myOpenRequests[0];
-                  if (!targetReq) return;
-                  setTagging(true);
-                  try {
-                    await onTagToRequest(targetReq, worker);
-                    onClose();
-                  } finally {
-                    setTagging(false);
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] disabled:opacity-50 whitespace-nowrap"
-              >
-                <Tag className="w-3.5 h-3.5" />
-                <span>{tagging ? 'Assigning...' : t.tagAndAssign}</span>
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Separate Tag (Notify without changing status) vs Assign (Open -> Assigned) */}
+        {user &&
+          (onTagToRequest || onAssignToRequest) &&
+          myOpenRequests.length > 0 &&
+          !worker.isBaselineOnly && (() => {
+            const targetReq =
+              myOpenRequests.find((r) => r.id === (selectedReqId || myOpenRequests[0]?.id)) ||
+              myOpenRequests[0];
+            const isAlreadyTagged = Boolean(
+              targetReq && targetReq.taggedWorkerIds?.includes(worker.id),
+            );
+            return (
+              <div className="mt-6 pt-5 border-t border-[#e5e6df] space-y-2.5">
+                <div>
+                  <h3 className="text-sm font-bold text-[#172b26]">
+                    Tag or Assign to Your Open Request
+                  </h3>
+                  <p className="text-[11px] text-[#5e6d67]">
+                    Tagging notifies {worker.name} while keeping your request Open. Assigning switches status to Assigned.
+                  </p>
+                </div>
+                <select
+                  value={targetReq?.id || ''}
+                  onChange={(e) => setSelectedReqId(e.target.value)}
+                  className="w-full rounded-xl border border-[#e5e6df] bg-white px-3 py-2 text-xs text-[#172b26]"
+                >
+                  {myOpenRequests.map((req) => (
+                    <option key={req.id} value={req.id}>
+                      {req.title} ({req.area})
+                    </option>
+                  ))}
+                </select>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onTagToRequest && targetReq && (
+                    <button
+                      type="button"
+                      disabled={actionBusy !== null}
+                      onClick={async () => {
+                        setActionBusy('tag');
+                        try {
+                          await onTagToRequest(targetReq, worker);
+                        } finally {
+                          setActionBusy(null);
+                        }
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                        isAlreadyTagged
+                          ? 'bg-[#e6f1eb] border-[#176b50] text-[#176b50]'
+                          : 'bg-white border-[#e5e6df] text-[#172b26] hover:border-[#176b50]'
+                      }`}
+                    >
+                      <Tag className="w-3.5 h-3.5" />
+                      <span>
+                        {actionBusy === 'tag'
+                          ? 'Updating...'
+                          : isAlreadyTagged
+                            ? `${t.taggedBadge} (Remove)`
+                            : t.tagToNotify}
+                      </span>
+                    </button>
+                  )}
+                  {onAssignToRequest && targetReq && (
+                    <button
+                      type="button"
+                      disabled={actionBusy !== null}
+                      onClick={async () => {
+                        setActionBusy('assign');
+                        try {
+                          await onAssignToRequest(targetReq, worker);
+                          onClose();
+                        } finally {
+                          setActionBusy(null);
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <UserCheck className="w-3.5 h-3.5" />
+                      <span>{actionBusy === 'assign' ? 'Assigning...' : t.assignWorker}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         {/* Direct Inquiry Form */}
         <div className="mt-6 pt-5 border-t border-[#e5e6df]">
@@ -318,15 +380,89 @@ export function WorkerProfileModal({
           <h3 className="text-sm font-bold text-[#172b26] mb-3">{t.customerReviews}</h3>
           {visibleReviews.length > 0 ? (
             <div className="space-y-2.5 mb-4">
-              {visibleReviews.map((rev) => (
-                <div key={rev.id} className="rounded-xl bg-[#f7f6f2] p-3.5">
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="font-semibold text-[#172b26]">{rev.customerName}</span>
-                    <span className="font-mono-tabular text-[#c26537]">★ {rev.rating}.0</span>
+              {visibleReviews.map((rev) => {
+                const isThisProfessional = Boolean(user && user.uid === worker.ownerUid);
+                return (
+                  <div key={rev.id} className="rounded-xl bg-[#f7f6f2] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-semibold text-[#172b26]">{rev.customerName}</span>
+                        {rev.requestTitle && (
+                          <span className="text-[#5e6d67]"> · {rev.requestTitle}</span>
+                        )}
+                      </div>
+                      <span className="font-mono-tabular text-[#c26537]">★ {rev.rating}.0</span>
+                    </div>
+                    <p className="text-xs text-[#5e6d67]">{rev.comment}</p>
+                    {rev.workerReply ? (
+                      <div className="pt-2 border-t border-[#e5e6df] text-xs">
+                        <p className="font-semibold text-[#176b50]">
+                          {t.professionalResponseLabel}:
+                        </p>
+                        <p className="text-[#5e6d67] mt-0.5">{rev.workerReply}</p>
+                      </div>
+                    ) : (
+                      isThisProfessional &&
+                      onReplyToReview && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setReplyErrByRev((prev) => ({ ...prev, [rev.id]: '' }));
+                            const parsed = reviewReplyInputSchema.safeParse({
+                              reply: replyDraftByRev[rev.id] || '',
+                            });
+                            if (!parsed.success) {
+                              setReplyErrByRev((prev) => ({
+                                ...prev,
+                                [rev.id]:
+                                  parsed.error.issues[0]?.message || 'Enter at least 2 characters.',
+                              }));
+                              return;
+                            }
+                            setReplyBusyRevId(rev.id);
+                            try {
+                              await onReplyToReview(rev.id, parsed.data.reply);
+                              setReplyDraftByRev((prev) => ({ ...prev, [rev.id]: '' }));
+                            } catch (err) {
+                              setReplyErrByRev((prev) => ({
+                                ...prev,
+                                [rev.id]:
+                                  err instanceof Error ? err.message : 'Could not post reply.',
+                              }));
+                            } finally {
+                              setReplyBusyRevId(null);
+                            }
+                          }}
+                          className="pt-2 border-t border-[#e5e6df] space-y-2"
+                        >
+                          <textarea
+                            rows={2}
+                            value={replyDraftByRev[rev.id] || ''}
+                            onChange={(e) =>
+                              setReplyDraftByRev((prev) => ({ ...prev, [rev.id]: e.target.value }))
+                            }
+                            placeholder="Write your response to this customer review..."
+                            className="w-full rounded-lg border border-[#e5e6df] bg-white px-2.5 py-1.5 text-xs"
+                          />
+                          {replyErrByRev[rev.id] && (
+                            <p className="text-[11px] text-red-700">{replyErrByRev[rev.id]}</p>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={replyBusyRevId === rev.id}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176b50] text-white text-[11px] font-semibold hover:bg-[#135942] disabled:opacity-50"
+                          >
+                            <MessageSquareReply className="w-3 h-3" />
+                            <span>
+                              {replyBusyRevId === rev.id ? 'Posting...' : t.respondToReview}
+                            </span>
+                          </button>
+                        </form>
+                      )
+                    )}
                   </div>
-                  <p className="text-xs text-[#5e6d67]">{rev.comment}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="text-xs text-[#5e6d67] mb-4">

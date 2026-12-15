@@ -30,6 +30,7 @@ interface PostRequirementModalProps {
     area: string;
     urgency: UrgencyOption;
     details: string;
+    photoUrls: string[];
   }) => Promise<void>;
 }
 
@@ -47,6 +48,8 @@ export function PostRequirementModal({
   const [area, setArea] = useState(defaultArea || 'Sector 56');
   const [urgency, setUrgency] = useState<UrgencyOption>('Today');
   const [details, setDetails] = useState('');
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -56,10 +59,41 @@ export function PostRequirementModal({
 
   if (!open) return null;
 
+  const handleFilesSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError('');
+    const remainingSlots = 4 - photoUrls.length;
+    if (remainingSlots <= 0) {
+      setError('You can attach up to 4 photos per work request.');
+      return;
+    }
+    const chosen = Array.from(files).slice(0, remainingSlots);
+    setUploadingPhotos(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of chosen) {
+        const url = await uploadProfilePhotoFile(file);
+        uploaded.push(url);
+      }
+      setPhotoUrls((prev) => [...prev, ...uploaded].slice(0, 4));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Photo upload failed.');
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const parsed = serviceRequestInputSchema.safeParse({ title, trade, area, urgency, details });
+    const parsed = serviceRequestInputSchema.safeParse({
+      title,
+      trade,
+      area,
+      urgency,
+      details,
+      photoUrls,
+    });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message || 'Please complete all fields.');
       return;
@@ -69,6 +103,7 @@ export function PostRequirementModal({
       await onSubmit(parsed.data);
       setTitle('');
       setDetails('');
+      setPhotoUrls([]);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not post requirement.');
@@ -85,7 +120,10 @@ export function PostRequirementModal({
       aria-labelledby="post-req-title"
       onClick={onClose}
     >
-      <div className="bg-white border border-[#e5e6df] rounded-2xl w-full max-w-md p-6 relative" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="bg-white border border-[#e5e6df] rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 relative"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           onClick={onClose}
@@ -178,10 +216,63 @@ export function PostRequirementModal({
               className="mt-1 w-full rounded-xl border border-[#e5e6df] px-3.5 py-2.5 text-sm"
             />
           </label>
+
+          {/* Work Photo Upload Option */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-semibold text-[#5e6d67]">
+                {getTranslation(lang).uploadReqPhotos}
+              </span>
+              <span className="text-[11px] font-mono-tabular text-[#5e6d67]">
+                {photoUrls.length}/4
+              </span>
+            </div>
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#e5e6df] bg-[#f7f6f2] text-xs font-semibold text-[#172b26] hover:border-[#176b50] cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-[#176b50]" />
+              <span>{uploadingPhotos ? 'Uploading...' : 'Choose photo(s)'}</span>
+              <input
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                disabled={uploadingPhotos || photoUrls.length >= 4}
+                onChange={(e) => {
+                  void handleFilesSelected(e.target.files);
+                  e.target.value = '';
+                }}
+                className="sr-only"
+              />
+            </label>
+            {photoUrls.length > 0 && (
+              <div className="mt-2.5 grid grid-cols-4 gap-2">
+                {photoUrls.map((url, idx) => (
+                  <div
+                    key={`${url}-${idx}`}
+                    className="relative h-16 rounded-lg overflow-hidden border border-[#e5e6df] bg-[#f7f6f2]"
+                  >
+                    <img
+                      src={url}
+                      alt={`Uploaded work reference ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPhotoUrls((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove uploaded photo"
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white grid place-items-center text-[10px]"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {error && <p className="text-xs text-red-700">{error}</p>}
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || uploadingPhotos}
             className="w-full py-3 rounded-xl bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] disabled:opacity-50"
           >
             {submitting ? 'Posting...' : getTranslation(lang).postRequirement}

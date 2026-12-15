@@ -128,6 +128,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'customerUid', 'customerName', 'title', 'trade', 'area', 'urgency',
           'details', 'status', 'assignedWorkerId', 'assignedWorkerName',
+          'taggedWorkerIds', 'taggedWorkerNames', 'photoUrls',
           'responseCount', 'sample', 'createdAt', 'updatedAt'
         ])
         && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
@@ -140,6 +141,21 @@ service cloud.firestore {
         && data.status in ['open', 'assigned', 'complete', 'completed', 'cancelled', 'removed']
         && data.assignedWorkerId is string && data.assignedWorkerId.size() <= 128
         && data.assignedWorkerName is string && data.assignedWorkerName.size() <= 80
+        && (!('taggedWorkerIds' in data) || (
+          data.taggedWorkerIds is list
+          && data.taggedWorkerIds.size() <= 10
+          && (data.taggedWorkerIds.size() == 0 || isValidId(data.taggedWorkerIds[0]))
+        ))
+        && (!('taggedWorkerNames' in data) || (
+          data.taggedWorkerNames is list
+          && data.taggedWorkerNames.size() <= 10
+          && (data.taggedWorkerNames.size() == 0 || (data.taggedWorkerNames[0] is string && data.taggedWorkerNames[0].size() >= 1 && data.taggedWorkerNames[0].size() <= 80))
+        ))
+        && (!('photoUrls' in data) || (
+          data.photoUrls is list
+          && data.photoUrls.size() <= 4
+          && (data.photoUrls.size() == 0 || (data.photoUrls[0] is string && data.photoUrls[0].size() >= 5 && data.photoUrls[0].size() <= 500))
+        ))
         && data.responseCount is int && data.responseCount >= 0 && data.responseCount <= 500
         && data.sample is bool
         && data.createdAt is timestamp
@@ -197,12 +213,21 @@ service cloud.firestore {
 
     function isValidReview(data) {
       return data.keys().hasAll(['workerId', 'customerUid', 'customerName', 'rating', 'comment', 'isHidden', 'createdAt'])
-        && data.keys().hasOnly(['workerId', 'customerUid', 'customerName', 'rating', 'comment', 'isHidden', 'createdAt'])
+        && data.keys().hasOnly([
+          'workerId', 'customerUid', 'customerName', 'rating', 'comment',
+          'requestId', 'requestTitle', 'workerReply', 'workerReplyByUid', 'workerReplyAt',
+          'isHidden', 'createdAt'
+        ])
         && isValidId(data.workerId)
         && data.customerUid is string && data.customerUid.size() >= 1 && data.customerUid.size() <= 128
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
         && data.rating is int && data.rating >= 1 && data.rating <= 5
         && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
+        && (!('requestId' in data) || isValidId(data.requestId))
+        && (!('requestTitle' in data) || (data.requestTitle is string && data.requestTitle.size() >= 1 && data.requestTitle.size() <= 120))
+        && (!('workerReply' in data) || (data.workerReply is string && data.workerReply.size() >= 2 && data.workerReply.size() <= 800))
+        && (!('workerReplyByUid' in data) || (data.workerReplyByUid is string && data.workerReplyByUid.size() >= 1 && data.workerReplyByUid.size() <= 128))
+        && (!('workerReplyAt' in data) || data.workerReplyAt is timestamp)
         && data.isHidden is bool
         && data.createdAt is timestamp;
     }
@@ -358,6 +383,8 @@ service cloud.firestore {
             && incoming().status == 'open'
             && incoming().assignedWorkerId == ''
             && incoming().assignedWorkerName == ''
+            && (!('taggedWorkerIds' in incoming()) || incoming().taggedWorkerIds.size() == 0)
+            && (!('taggedWorkerNames' in incoming()) || incoming().taggedWorkerNames.size() == 0)
             && incoming().responseCount == 0
             && incoming().sample == false
           )
@@ -370,6 +397,15 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
+          (
+            existing().customerUid == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == 'open'
+            && ('taggedWorkerIds' in incoming())
+            && ('taggedWorkerNames' in incoming())
+            && incoming().taggedWorkerIds.size() == incoming().taggedWorkerNames.size()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['taggedWorkerIds', 'taggedWorkerNames', 'updatedAt'])
+          ) ||
           (
             existing().customerUid == request.auth.uid
             && existing().status == 'open'
@@ -522,7 +558,7 @@ service cloud.firestore {
         );
     }
 
-    // Customer Reviews (visible reviews public; hidden restricted to author/admin)
+    // Customer Reviews (visible reviews public; hidden restricted to author/admin; assigned pro can reply)
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId) && (
         existing().isHidden == false ||
@@ -539,12 +575,40 @@ service cloud.firestore {
         && isValidReview(incoming())
         && incoming().customerUid == request.auth.uid
         && incoming().isHidden == false
+        && !('workerReply' in incoming())
+        && !('workerReplyByUid' in incoming())
+        && !('workerReplyAt' in incoming())
         && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/workers/$(incoming().workerId));
+        && exists(/databases/$(database)/documents/workers/$(incoming().workerId))
+        && (
+          !('requestId' in incoming()) ||
+          (
+            exists(/databases/$(database)/documents/serviceRequests/$(incoming().requestId))
+            && get(/databases/$(database)/documents/serviceRequests/$(incoming().requestId)).data.customerUid == request.auth.uid
+            && get(/databases/$(database)/documents/serviceRequests/$(incoming().requestId)).data.assignedWorkerId == incoming().workerId
+            && get(/databases/$(database)/documents/serviceRequests/$(incoming().requestId)).data.status in ['complete', 'completed']
+          )
+        );
       allow update: if isValidId(reviewId)
-        && isAdmin()
+        && isSignedIn() && emailVerified()
         && isValidReview(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['isHidden']);
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['isHidden'])) ||
+          (
+            existing().isHidden == false
+            && exists(/databases/$(database)/documents/workers/$(existing().workerId))
+            && get(/databases/$(database)/documents/workers/$(existing().workerId)).data.ownerUid == request.auth.uid
+            && ('workerReply' in incoming())
+            && ('workerReplyByUid' in incoming())
+            && ('workerReplyAt' in incoming())
+            && incoming().workerReply is string
+            && incoming().workerReply.size() >= 2
+            && incoming().workerReply.size() <= 800
+            && incoming().workerReplyByUid == request.auth.uid
+            && incoming().workerReplyAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['workerReply', 'workerReplyByUid', 'workerReplyAt'])
+          )
+        );
     }
 
     // Saved Workers (Bookmarks)

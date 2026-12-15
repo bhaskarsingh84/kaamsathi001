@@ -17,6 +17,7 @@ import {
   adminSetWorkerVerification,
   adminToggleReviewVisibility,
   assignResponseToRequest,
+  assignWorkerToRequest,
   cancelServiceRequest,
   completeServiceRequest,
   createServiceRequest,
@@ -32,12 +33,13 @@ import {
   fetchWorkerInquiries,
   fetchWorkerSentResponses,
   reopenServiceRequest,
+  replyToWorkerReview,
   respondToServiceRequest,
   sendDirectInquiry,
   submitWorkerReview,
   syncAuthenticatedUser,
-  tagAndAssignWorkerToRequest,
   toggleSavedWorker,
+  toggleTagWorkerOnRequest,
   updateCurrentUserProfile,
   updateInquiryStatus,
   uploadAndSaveWorkerPhoto,
@@ -296,6 +298,7 @@ function KaamSaathiApp() {
     area: string;
     urgency: UrgencyOption;
     details: string;
+    photoUrls?: string[];
   }) => {
     if (!user) {
       await handleSignIn();
@@ -355,7 +358,21 @@ function KaamSaathiApp() {
     showToast('1-to-1 response sent to customer');
   };
 
-  const handleTagAndAssignWorker = async (
+  const handleTagWorker = async (request: ServiceRequest, worker: WorkerProfile) => {
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
+    const res = await toggleTagWorkerOnRequest(request, worker);
+    await loadPublicData(user.role === 'admin');
+    showToast(
+      res.tagged
+        ? `Tagged ${worker.name} to notify them (request stays Open)`
+        : `Removed tag for ${worker.name}`,
+    );
+  };
+
+  const handleAssignWorker = async (
     request: ServiceRequest,
     worker: WorkerProfile,
     matchingPendingResponse?: RequestResponse,
@@ -369,9 +386,19 @@ function KaamSaathiApp() {
       customerResponses.find(
         (r) => r.requestId === request.id && r.workerId === worker.id && r.status === 'pending',
       );
-    await tagAndAssignWorkerToRequest(request, worker, pendingResp);
+    await assignWorkerToRequest(request, worker, pendingResp);
     await Promise.all([loadPublicData(user.role === 'admin'), loadUserScopedData(user)]);
-    showToast(`Tagged & assigned ${worker.name}`);
+    showToast(`Assigned ${worker.name} to request`);
+  };
+
+  const handleReplyToReview = async (reviewId: string, reply: string) => {
+    if (!user) {
+      await handleSignIn();
+      return;
+    }
+    await replyToWorkerReview(reviewId, reply, user.uid);
+    await loadPublicData(user.role === 'admin');
+    showToast('Response to review posted');
   };
 
   return (
@@ -429,6 +456,7 @@ function KaamSaathiApp() {
             inquiries={customerInquiries}
             savedWorkers={savedWorkersList}
             allWorkers={workers}
+            reviews={reviews}
             onSignIn={handleSignIn}
             onOpenPostRequirement={() => setPostReqOpen(true)}
             onAssignResponse={async (resp) => {
@@ -438,7 +466,8 @@ function KaamSaathiApp() {
               }
               showToast(`Assigned ${resp.workerName}`);
             }}
-            onTagAndAssignWorker={handleTagAndAssignWorker}
+            onTagWorker={handleTagWorker}
+            onAssignWorker={handleAssignWorker}
             onCancelRequest={async (requestId) => {
               await cancelServiceRequest(requestId);
               if (user) {
@@ -460,9 +489,9 @@ function KaamSaathiApp() {
               }
               showToast('Marked request Complete');
             }}
-            onSubmitReview={async (workerId, rating, comment) => {
+            onSubmitReview={async (workerId, rating, comment, requestContext) => {
               if (!user) return;
-              await submitWorkerReview(workerId, user.uid, user.name, rating, comment);
+              await submitWorkerReview(workerId, user.uid, user.name, rating, comment, requestContext);
               await loadPublicData(user.role === 'admin');
               showToast('Review published');
             }}
@@ -478,6 +507,7 @@ function KaamSaathiApp() {
             myWorkerProfile={myWorkerProfile}
             myPhotos={myWorkerPhotos}
             allRequests={requests}
+            reviews={reviews}
             sentResponses={workerSentResponses}
             incomingInquiries={workerInquiries}
             detectingLocation={detectingLocation}
@@ -499,6 +529,7 @@ function KaamSaathiApp() {
               }
               showToast('Marked request Complete');
             }}
+            onReplyToReview={handleReplyToReview}
             onUploadPhoto={async (file, caption, alt) => {
               if (!user || !myWorkerProfile) return;
               await uploadAndSaveWorkerPhoto(myWorkerProfile.id, user.uid, file, caption, alt);
@@ -569,9 +600,11 @@ function KaamSaathiApp() {
         onClose={() => setSelectedWorker(null)}
         onToggleBookmark={handleToggleBookmark}
         onRequireSignIn={handleSignIn}
-        onTagToRequest={async (req, worker) => {
-          await handleTagAndAssignWorker(req, worker);
+        onTagToRequest={handleTagWorker}
+        onAssignToRequest={async (req, worker) => {
+          await handleAssignWorker(req, worker);
         }}
+        onReplyToReview={handleReplyToReview}
         onSubmitInquiry={async (worker, details) => {
           if (!user) return;
           await sendDirectInquiry(user.uid, user.name, worker, details);

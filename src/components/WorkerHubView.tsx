@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, LocateFixed, Trash2, Upload } from 'lucide-react';
+import { Bell, CheckCircle2, LocateFixed, MessageSquareReply, Trash2, Upload } from 'lucide-react';
 import { uploadProfilePhotoFile } from '../lib/firestoreService.ts';
 import type { DetectedLocation } from '../lib/useLocationDetection.ts';
 import {
   TRADES,
   isRequestComplete,
+  reviewReplyInputSchema,
   workerPhotoInputSchema,
   workerProfileInputSchema,
   type DirectInquiry,
@@ -15,6 +16,7 @@ import {
   type UserProfile,
   type WorkerPhoto,
   type WorkerProfile,
+  type WorkerReview,
 } from '../shared/contracts.ts';
 import {
   TRADE_SINGULAR,
@@ -32,6 +34,7 @@ interface WorkerHubViewProps {
   myWorkerProfile: WorkerProfile | null;
   myPhotos: WorkerPhoto[];
   allRequests: ServiceRequest[];
+  reviews: WorkerReview[];
   sentResponses: RequestResponse[];
   incomingInquiries: DirectInquiry[];
   detectingLocation: boolean;
@@ -50,6 +53,7 @@ interface WorkerHubViewProps {
     photoUrl?: string;
   }) => Promise<void>;
   onCompleteAssignedRequest: (requestId: string) => Promise<void>;
+  onReplyToReview: (reviewId: string, reply: string) => Promise<void>;
   onUploadPhoto: (file: File, caption: string, alt: string) => Promise<void>;
   onDeletePhoto: (photoId: string) => Promise<void>;
   onOpenRespondRequest: (request: ServiceRequest) => void;
@@ -64,6 +68,7 @@ export function WorkerHubView({
   myWorkerProfile,
   myPhotos,
   allRequests,
+  reviews,
   sentResponses,
   incomingInquiries,
   detectingLocation,
@@ -71,6 +76,7 @@ export function WorkerHubView({
   onSignIn,
   onSaveWorkerProfile,
   onCompleteAssignedRequest,
+  onReplyToReview,
   onUploadPhoto,
   onDeletePhoto,
   onOpenRespondRequest,
@@ -106,7 +112,10 @@ export function WorkerHubView({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
-  const [requestFilterMode, setRequestFilterMode] = useState<'matching' | 'all'>('matching');
+  const [requestFilterMode, setRequestFilterMode] = useState<'matching' | 'tagged' | 'all'>('matching');
+  const [replyDraftByReviewId, setReplyDraftByReviewId] = useState<Record<string, string>>({});
+  const [replyErrorByReviewId, setReplyErrorByReviewId] = useState<Record<string, string>>({});
+  const [replyBusyId, setReplyBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (myWorkerProfile) {
@@ -146,6 +155,11 @@ export function WorkerHubView({
     [allRequests],
   );
 
+  const taggedOpenRequests = useMemo(() => {
+    if (!myWorkerProfile) return [];
+    return openRequestsAll.filter((r) => r.taggedWorkerIds?.includes(myWorkerProfile.id));
+  }, [openRequestsAll, myWorkerProfile]);
+
   const matchingOpenRequests = useMemo(() => {
     return openRequestsAll
       .map((req) => ({
@@ -168,6 +182,11 @@ export function WorkerHubView({
       (r) => isRequestComplete(r.status) && r.assignedWorkerId === myWorkerProfile.id,
     );
   }, [allRequests, myWorkerProfile]);
+
+  const myReviews = useMemo(() => {
+    if (!myWorkerProfile) return [];
+    return reviews.filter((rev) => rev.workerId === myWorkerProfile.id && !rev.isHidden);
+  }, [reviews, myWorkerProfile]);
 
   if (!user) {
     return (
@@ -275,13 +294,43 @@ export function WorkerHubView({
     }
   };
 
+  const handleReplySubmit = async (e: React.FormEvent, reviewId: string) => {
+    e.preventDefault();
+    setReplyErrorByReviewId((prev) => ({ ...prev, [reviewId]: '' }));
+    const parsed = reviewReplyInputSchema.safeParse({ reply: replyDraftByReviewId[reviewId] || '' });
+    if (!parsed.success) {
+      setReplyErrorByReviewId((prev) => ({
+        ...prev,
+        [reviewId]: parsed.error.issues[0]?.message || 'Enter at least 2 characters.',
+      }));
+      return;
+    }
+    setReplyBusyId(reviewId);
+    try {
+      await onReplyToReview(reviewId, parsed.data.reply);
+      setReplyDraftByReviewId((prev) => ({ ...prev, [reviewId]: '' }));
+    } catch (err) {
+      setReplyErrorByReviewId((prev) => ({
+        ...prev,
+        [reviewId]: err instanceof Error ? err.message : 'Could not post review response.',
+      }));
+    } finally {
+      setReplyBusyId(null);
+    }
+  };
+
   const displayedOpenRequests =
     requestFilterMode === 'matching'
       ? matchingOpenRequests
-      : openRequestsAll.map((req) => ({
-          req,
-          match: isRequestRelevantToWorker(req, activeDraftWorker),
-        }));
+      : requestFilterMode === 'tagged'
+        ? taggedOpenRequests.map((req) => ({
+            req,
+            match: isRequestRelevantToWorker(req, activeDraftWorker),
+          }))
+        : openRequestsAll.map((req) => ({
+            req,
+            match: isRequestRelevantToWorker(req, activeDraftWorker),
+          }));
 
   return (
     <div className="max-w-[1200px] mx-auto px-6 py-10 space-y-10">
@@ -308,12 +357,35 @@ export function WorkerHubView({
         )}
       </div>
 
+      {/* Tagged Notification Banner */}
+      {myWorkerProfile && taggedOpenRequests.length > 0 && (
+        <div className="rounded-2xl bg-[#e6f1eb] border border-[#176b50]/25 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Bell className="w-5 h-5 text-[#176b50] shrink-0" />
+            <p className="text-xs sm:text-sm text-[#172b26]">
+              <strong>
+                You were tagged by a customer on {taggedOpenRequests.length} Open{' '}
+                {taggedOpenRequests.length === 1 ? 'request' : 'requests'}.
+              </strong>{' '}
+              Respond directly to open a 1-to-1 conversation.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRequestFilterMode('tagged')}
+            className="px-3.5 py-2 rounded-lg bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] whitespace-nowrap self-start sm:self-auto"
+          >
+            View {t.taggedForYou}
+          </button>
+        </div>
+      )}
+
       {/* Skill-Relevant Open Work Requests + 1-to-1 Threads + Assigned/Complete Jobs */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <section className="lg:col-span-7 bg-white border border-[#e5e6df] rounded-2xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-bold text-[#172b26]">{t.relevantOpenRequests}</h2>
-            <div className="flex items-center gap-1 p-1 bg-[#f0eee8] rounded-lg text-xs">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#f0eee8] rounded-lg text-xs">
               <button
                 type="button"
                 onClick={() => setRequestFilterMode('matching')}
@@ -322,6 +394,15 @@ export function WorkerHubView({
                 }`}
               >
                 Skill match ({matchingOpenRequests.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRequestFilterMode('tagged')}
+                className={`px-3 py-1.5 rounded-md font-semibold transition-colors ${
+                  requestFilterMode === 'tagged' ? 'bg-white text-[#172b26]' : 'text-[#5e6d67]'
+                }`}
+              >
+                {t.taggedForYou} ({taggedOpenRequests.length})
               </button>
               <button
                 type="button"
@@ -343,12 +424,17 @@ export function WorkerHubView({
 
           {displayedOpenRequests.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#d4d8cf] p-6 text-center text-xs text-[#5e6d67]">
-              No Open requests currently match {TRADE_SINGULAR[activeDraftWorker.trade][lang]}. Try switching to &ldquo;{t.allOpenRequests}&rdquo; or add more skills to your profile.
+              {requestFilterMode === 'tagged'
+                ? 'No customers have tagged you on an Open request yet.'
+                : `No Open requests currently match ${TRADE_SINGULAR[activeDraftWorker.trade][lang]}. Try switching to "${t.allOpenRequests}" or add more skills to your profile.`}
             </div>
           ) : (
             <div className="space-y-3">
               {displayedOpenRequests.map(({ req, match }) => {
                 const existingResp = sentResponses.find((r) => r.requestId === req.id);
+                const isTaggedForMe = Boolean(
+                  myWorkerProfile && req.taggedWorkerIds?.includes(myWorkerProfile.id),
+                );
                 return (
                   <div key={req.id} className="rounded-xl bg-[#f7f6f2] p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -356,9 +442,30 @@ export function WorkerHubView({
                         <p className="text-xs font-semibold text-[#176b50]">
                           {TRADE_SINGULAR[req.trade][lang]} · {req.area} · {URGENCY_LABELS[req.urgency][lang]}
                           {match.reason ? ` · ${match.reason}` : ''}
+                          {isTaggedForMe ? ` · ${t.taggedForYou}` : ''}
                         </p>
                         <h3 className="text-sm font-bold text-[#172b26] mt-0.5">{req.title}</h3>
                         <p className="text-xs text-[#5e6d67] mt-1">{req.details}</p>
+                        {req.photoUrls && req.photoUrls.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap gap-2">
+                            {req.photoUrls.map((url, idx) => (
+                              <a
+                                key={`${url}-${idx}`}
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block w-14 h-14 rounded-lg overflow-hidden border border-[#e5e6df] bg-white"
+                              >
+                                <img
+                                  src={url}
+                                  alt={`${req.title} photo ${idx + 1}`}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              </a>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       {existingResp ? (
                         <span className="text-xs font-semibold text-[#176b50] whitespace-nowrap shrink-0">
@@ -413,6 +520,26 @@ export function WorkerHubView({
                         {job.customerName} · {job.area} · {URGENCY_LABELS[job.urgency][lang]}
                       </p>
                       <p className="text-[#5e6d67] mt-1">{job.details}</p>
+                      {job.photoUrls && job.photoUrls.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {job.photoUrls.map((url, idx) => (
+                            <a
+                              key={`${url}-${idx}`}
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block w-12 h-12 rounded-lg overflow-hidden border border-[#e5e6df] bg-white"
+                            >
+                              <img
+                                src={url}
+                                alt={`${job.title} photo ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -447,21 +574,82 @@ export function WorkerHubView({
               </p>
             ) : (
               <div className="space-y-3">
-                {completedPastRequests.map((job) => (
-                  <div key={job.id} className="rounded-xl bg-[#f7f6f2] p-3.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#176b50] inline-flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Complete</span>
-                      </span>
-                      <span className="text-[#5e6d67]">{job.area}</span>
+                {completedPastRequests.map((job) => {
+                  const linkedReview = myReviews.find((rev) => rev.requestId === job.id);
+                  return (
+                    <div key={job.id} className="rounded-xl bg-[#f7f6f2] p-3.5 space-y-2.5">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#176b50] inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Complete</span>
+                          </span>
+                          <span className="text-[#5e6d67]">{job.area}</span>
+                        </div>
+                        <h3 className="text-sm font-bold text-[#172b26] mt-1">{job.title}</h3>
+                        <p className="text-xs text-[#5e6d67] mt-0.5">
+                          Customer: {job.customerName} · {job.details}
+                        </p>
+                      </div>
+
+                      {linkedReview && (
+                        <div className="rounded-lg bg-white border border-[#e5e6df] p-3 text-xs space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[#172b26]">
+                              Customer rating &amp; review
+                            </span>
+                            <span className="font-mono-tabular font-semibold text-[#c26537]">
+                              ★ {linkedReview.rating}.0
+                            </span>
+                          </div>
+                          <p className="text-[#5e6d67]">{linkedReview.comment}</p>
+
+                          {linkedReview.workerReply ? (
+                            <div className="pt-2 border-t border-[#eff0eb]">
+                              <p className="font-semibold text-[#176b50]">Your response:</p>
+                              <p className="text-[#5e6d67] mt-0.5">{linkedReview.workerReply}</p>
+                            </div>
+                          ) : (
+                            <form
+                              onSubmit={(e) => void handleReplySubmit(e, linkedReview.id)}
+                              className="pt-2 border-t border-[#eff0eb] space-y-2"
+                            >
+                              <textarea
+                                rows={2}
+                                value={replyDraftByReviewId[linkedReview.id] || ''}
+                                onChange={(e) =>
+                                  setReplyDraftByReviewId((prev) => ({
+                                    ...prev,
+                                    [linkedReview.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Write a response to this customer's review..."
+                                className="w-full rounded-lg border border-[#e5e6df] px-2.5 py-1.5 text-xs"
+                              />
+                              {replyErrorByReviewId[linkedReview.id] && (
+                                <p className="text-[11px] text-red-700">
+                                  {replyErrorByReviewId[linkedReview.id]}
+                                </p>
+                              )}
+                              <button
+                                type="submit"
+                                disabled={replyBusyId === linkedReview.id}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#176b50] text-white text-[11px] font-semibold hover:bg-[#135942] disabled:opacity-50"
+                              >
+                                <MessageSquareReply className="w-3 h-3" />
+                                <span>
+                                  {replyBusyId === linkedReview.id
+                                    ? 'Posting...'
+                                    : t.respondToReview}
+                                </span>
+                              </button>
+                            </form>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <h3 className="text-sm font-bold text-[#172b26] mt-1">{job.title}</h3>
-                    <p className="text-xs text-[#5e6d67] mt-0.5">
-                      Customer: {job.customerName} · {job.details}
-                    </p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -712,6 +900,71 @@ export function WorkerHubView({
           </div>
         </section>
       </div>
+
+      {/* Customer Reviews & Your Responses */}
+      <section className="bg-white border border-[#e5e6df] rounded-2xl p-6">
+        <h2 className="text-lg font-bold text-[#172b26] mb-4">
+          {t.customerReviews}{' '}
+          <span className="font-mono-tabular text-xs text-[#5e6d67]">({myReviews.length})</span>
+        </h2>
+        {myReviews.length === 0 ? (
+          <p className="text-xs text-[#5e6d67]">
+            Customer ratings and reviews for your completed work will appear here so you can respond to them.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {myReviews.map((rev) => (
+              <div key={rev.id} className="rounded-xl bg-[#f7f6f2] p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-[#172b26]">{rev.customerName}</span>
+                    {rev.requestTitle && (
+                      <span className="text-[#5e6d67]"> · {rev.requestTitle}</span>
+                    )}
+                  </div>
+                  <span className="font-mono-tabular font-semibold text-[#c26537]">
+                    ★ {rev.rating}.0
+                  </span>
+                </div>
+                <p className="text-[#172b26] leading-relaxed">{rev.comment}</p>
+
+                {rev.workerReply ? (
+                  <div className="rounded-lg bg-white border border-[#e5e6df] p-3">
+                    <p className="font-semibold text-[#176b50]">{t.professionalResponseLabel}:</p>
+                    <p className="text-[#5e6d67] mt-0.5">{rev.workerReply}</p>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => void handleReplySubmit(e, rev.id)}
+                    className="space-y-2 pt-1"
+                  >
+                    <textarea
+                      rows={2}
+                      value={replyDraftByReviewId[rev.id] || ''}
+                      onChange={(e) =>
+                        setReplyDraftByReviewId((prev) => ({ ...prev, [rev.id]: e.target.value }))
+                      }
+                      placeholder="Thank the customer or share context about the work done..."
+                      className="w-full rounded-lg border border-[#e5e6df] bg-white px-3 py-2 text-xs"
+                    />
+                    {replyErrorByReviewId[rev.id] && (
+                      <p className="text-[11px] text-red-700">{replyErrorByReviewId[rev.id]}</p>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={replyBusyId === rev.id}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] disabled:opacity-50"
+                    >
+                      <MessageSquareReply className="w-3.5 h-3.5" />
+                      <span>{replyBusyId === rev.id ? 'Posting...' : t.respondToReview}</span>
+                    </button>
+                  </form>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Incoming Direct Inquiries */}
       <section className="bg-white border border-[#e5e6df] rounded-2xl p-6">
