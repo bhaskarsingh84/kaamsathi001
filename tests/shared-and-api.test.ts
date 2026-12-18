@@ -15,6 +15,11 @@ import {
   userUpdateSchema,
   workerProfileInputSchema,
 } from '../src/shared/contracts.ts';
+import {
+  TEST_COHORT_REQUESTS,
+  TEST_COHORT_USERS,
+  TEST_COHORT_WORKERS,
+} from '../src/data/testCohort.ts';
 import { REQUEST_STATUS_LABELS, formatRoleLabel } from '../src/shared/i18n.ts';
 import {
   findNearestGurugramSector,
@@ -290,6 +295,55 @@ test('searchRelevantWorkers prioritizes matching trade, area, skills, and suppor
     onlyElectricians.map((w) => w.id),
     ['w3'],
   );
+});
+
+test('testCohort provides 2 valid Customers, 1 Electrician, 1 Plumber, and valid Service Requests', () => {
+  const customers = TEST_COHORT_USERS.filter((u) => u.role === 'customer');
+  const workers = TEST_COHORT_USERS.filter((u) => u.role === 'worker');
+  assert.equal(customers.length, 2);
+  assert.equal(workers.length, 2);
+
+  for (const u of TEST_COHORT_USERS) {
+    const parsed = userUpdateSchema.safeParse({
+      name: u.name,
+      phone: u.phone,
+      area: u.area,
+      role: u.role === 'worker' ? 'worker' : 'customer',
+      preferredLang: u.preferredLang,
+      photoUrl: u.photoUrl || '',
+    });
+    assert.equal(parsed.success, true);
+  }
+
+  assert.equal(TEST_COHORT_WORKERS.some((w) => w.trade === 'Electrician' && w.verificationStatus === 'verified'), true);
+  assert.equal(TEST_COHORT_WORKERS.some((w) => w.trade === 'Plumber' && w.verificationStatus === 'verified'), true);
+  for (const w of TEST_COHORT_WORKERS) {
+    const parsed = workerProfileInputSchema.safeParse({
+      name: w.name,
+      trade: w.trade,
+      area: w.area,
+      yearsExperience: w.yearsExperience,
+      bio: w.bio,
+      experienceSummary: w.experienceSummary,
+      skills: w.skills,
+      emoji: w.emoji,
+      isAvailableToday: w.isAvailableToday,
+      photoUrl: w.photoUrl || '',
+    });
+    assert.equal(parsed.success, true);
+  }
+
+  for (const r of TEST_COHORT_REQUESTS) {
+    const parsed = serviceRequestInputSchema.safeParse({
+      title: r.title,
+      trade: r.trade,
+      area: r.area,
+      urgency: r.urgency,
+      details: r.details,
+      photoUrls: r.photoUrls || [],
+    });
+    assert.equal(parsed.success, true);
+  }
 });
 
 

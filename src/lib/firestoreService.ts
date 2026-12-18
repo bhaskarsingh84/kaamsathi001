@@ -18,6 +18,12 @@ import {
 } from 'firebase/firestore';
 import { BASELINE_PHOTOS, BASELINE_REQUESTS, BASELINE_WORKERS } from '../data/baselineCatalog.ts';
 import {
+  TEST_COHORT_PHOTOS,
+  TEST_COHORT_REQUESTS,
+  TEST_COHORT_USERS,
+  TEST_COHORT_WORKERS,
+} from '../data/testCohort.ts';
+import {
   BOOTSTRAPPED_ADMIN_EMAIL,
   isSafePhotoUrl,
   type AuditLog,
@@ -1044,72 +1050,224 @@ export async function adminToggleReviewVisibility(
 
 export async function adminSeedBaselineCatalog(actor: UserProfile): Promise<number> {
   try {
-    const batch = writeBatch(db);
-    let count = 0;
+    const batchWorkers = writeBatch(db);
+    let workerWrites = 0;
 
     for (const w of BASELINE_WORKERS) {
-      batch.set(doc(db, 'workers', w.id), {
-        ownerUid: w.ownerUid,
-        name: w.name,
-        trade: w.trade,
-        area: w.area,
-        yearsExperience: w.yearsExperience,
-        bio: w.bio,
-        experienceSummary: w.experienceSummary,
-        skills: w.skills,
-        emoji: w.emoji,
-        isAvailableToday: w.isAvailableToday,
-        verificationStatus: w.verificationStatus,
-        baselineRating: w.baselineRating,
-        baselineReviews: w.baselineReviews,
-        sample: true,
-        photoUrl: w.photoUrl || '',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      count++;
+      const ref = doc(db, 'workers', w.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchWorkers.set(ref, {
+          ownerUid: w.ownerUid,
+          name: w.name,
+          trade: w.trade,
+          area: w.area,
+          yearsExperience: w.yearsExperience,
+          bio: w.bio,
+          experienceSummary: w.experienceSummary,
+          skills: w.skills,
+          emoji: w.emoji,
+          isAvailableToday: w.isAvailableToday,
+          verificationStatus: w.verificationStatus,
+          baselineRating: w.baselineRating,
+          baselineReviews: w.baselineReviews,
+          sample: true,
+          photoUrl: w.photoUrl || '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        workerWrites++;
+      }
+    }
+    if (workerWrites > 0) {
+      await batchWorkers.commit();
     }
 
+    const batchAssets = writeBatch(db);
+    let assetWrites = 0;
+
     for (const p of BASELINE_PHOTOS) {
-      batch.set(doc(db, 'workerPhotos', p.id), {
-        workerId: p.workerId,
-        ownerUid: p.ownerUid,
-        imageUrl: p.imageUrl,
-        caption: p.caption,
-        alt: p.alt,
-        createdAt: serverTimestamp(),
-      });
+      const ref = doc(db, 'workerPhotos', p.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchAssets.set(ref, {
+          workerId: p.workerId,
+          ownerUid: p.ownerUid,
+          imageUrl: p.imageUrl,
+          caption: p.caption,
+          alt: p.alt,
+          createdAt: serverTimestamp(),
+        });
+        assetWrites++;
+      }
     }
 
     for (const r of BASELINE_REQUESTS) {
-      batch.set(doc(db, 'serviceRequests', r.id), {
-        customerUid: r.customerUid,
-        customerName: r.customerName,
-        title: r.title,
-        trade: r.trade,
-        area: r.area,
-        urgency: r.urgency,
-        details: r.details,
-        status: r.status,
-        assignedWorkerId: r.assignedWorkerId,
-        assignedWorkerName: r.assignedWorkerName,
-        responseCount: r.responseCount,
-        sample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const ref = doc(db, 'serviceRequests', r.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchAssets.set(ref, {
+          customerUid: r.customerUid,
+          customerName: r.customerName,
+          title: r.title,
+          trade: r.trade,
+          area: r.area,
+          urgency: r.urgency,
+          details: r.details,
+          status: r.status,
+          assignedWorkerId: r.assignedWorkerId,
+          assignedWorkerName: r.assignedWorkerName,
+          taggedWorkerIds: r.taggedWorkerIds || [],
+          taggedWorkerNames: r.taggedWorkerNames || [],
+          responseCount: r.responseCount,
+          sample: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        assetWrites++;
+      }
     }
 
-    await batch.commit();
+    if (assetWrites > 0) {
+      await batchAssets.commit();
+    }
+
     await writeAdminAuditLog(
       actor,
       'catalog.seed',
       'workers',
       'baseline-batch',
-      `Synced ${count} Gurugram baseline worker profiles, photos, and requests to Firestore`,
+      `Synced ${workerWrites} new Gurugram baseline worker profiles (${BASELINE_WORKERS.length} total catalog)`,
     );
-    return count;
+    return workerWrites;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'workers/baseline-batch');
+  }
+}
+
+export async function adminSeedTestCohort(actor: UserProfile): Promise<{
+  usersCreated: number;
+  workersCreated: number;
+  requestsCreated: number;
+}> {
+  try {
+    const batchPrimary = writeBatch(db);
+    let usersCreated = 0;
+    let workersCreated = 0;
+
+    for (const u of TEST_COHORT_USERS) {
+      const ref = doc(db, 'users', u.uid);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchPrimary.set(ref, {
+          uid: u.uid,
+          email: u.email,
+          name: u.name,
+          phone: u.phone,
+          area: u.area,
+          role: u.role,
+          preferredLang: u.preferredLang,
+          photoUrl: u.photoUrl || '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        usersCreated++;
+      }
+    }
+
+    for (const w of TEST_COHORT_WORKERS) {
+      const ref = doc(db, 'workers', w.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchPrimary.set(ref, {
+          ownerUid: w.ownerUid,
+          name: w.name,
+          trade: w.trade,
+          area: w.area,
+          yearsExperience: w.yearsExperience,
+          bio: w.bio,
+          experienceSummary: w.experienceSummary,
+          skills: w.skills,
+          emoji: w.emoji,
+          isAvailableToday: w.isAvailableToday,
+          verificationStatus: w.verificationStatus,
+          baselineRating: w.baselineRating,
+          baselineReviews: w.baselineReviews,
+          sample: true,
+          photoUrl: w.photoUrl || '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        workersCreated++;
+      }
+    }
+
+    if (usersCreated > 0 || workersCreated > 0) {
+      await batchPrimary.commit();
+    }
+
+    const batchSecondary = writeBatch(db);
+    let secondaryWrites = 0;
+    let requestsCreated = 0;
+
+    for (const p of TEST_COHORT_PHOTOS) {
+      const ref = doc(db, 'workerPhotos', p.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchSecondary.set(ref, {
+          workerId: p.workerId,
+          ownerUid: p.ownerUid,
+          imageUrl: p.imageUrl,
+          caption: p.caption,
+          alt: p.alt,
+          createdAt: serverTimestamp(),
+        });
+        secondaryWrites++;
+      }
+    }
+
+    for (const r of TEST_COHORT_REQUESTS) {
+      const ref = doc(db, 'serviceRequests', r.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        batchSecondary.set(ref, {
+          customerUid: r.customerUid,
+          customerName: r.customerName,
+          title: r.title,
+          trade: r.trade,
+          area: r.area,
+          urgency: r.urgency,
+          details: r.details,
+          status: r.status,
+          assignedWorkerId: r.assignedWorkerId,
+          assignedWorkerName: r.assignedWorkerName,
+          taggedWorkerIds: r.taggedWorkerIds || [],
+          taggedWorkerNames: r.taggedWorkerNames || [],
+          ...(r.photoUrls && r.photoUrls.length > 0 ? { photoUrls: r.photoUrls } : {}),
+          responseCount: r.responseCount,
+          sample: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        secondaryWrites++;
+        requestsCreated++;
+      }
+    }
+
+    if (secondaryWrites > 0) {
+      await batchSecondary.commit();
+    }
+
+    await writeAdminAuditLog(
+      actor,
+      'testCohort.seed',
+      'users',
+      'test-cohort',
+      `Created ${usersCreated} test accounts, ${workersCreated} verified Service Professionals, and ${requestsCreated} test requests`,
+    );
+
+    return { usersCreated, workersCreated, requestsCreated };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'users/test-cohort');
   }
 }

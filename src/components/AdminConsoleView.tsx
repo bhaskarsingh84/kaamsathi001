@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { RefreshCw, ShieldCheck, UserPlus } from 'lucide-react';
 import type {
   AuditLog,
   Lang,
@@ -10,7 +10,7 @@ import type {
   WorkerProfile,
   WorkerReview,
 } from '../shared/contracts.ts';
-import { REQUEST_STATUS_LABELS, TRADE_SINGULAR, getTranslation } from '../shared/i18n.ts';
+import { REQUEST_STATUS_LABELS, TRADE_SINGULAR, formatRoleLabel, getTranslation } from '../shared/i18n.ts';
 
 interface AdminConsoleViewProps {
   lang: Lang;
@@ -21,6 +21,7 @@ interface AdminConsoleViewProps {
   adminUsers: UserProfile[];
   auditLogs: AuditLog[];
   onSeedBaseline: () => Promise<void>;
+  onSeedTestCohort: () => Promise<void>;
   onSetWorkerVerification: (worker: WorkerProfile, status: VerificationStatus) => Promise<void>;
   onModerateRequest: (request: ServiceRequest, status: RequestStatus) => Promise<void>;
   onToggleReviewVisibility: (review: WorkerReview, isHidden: boolean) => Promise<void>;
@@ -35,12 +36,14 @@ export function AdminConsoleView({
   adminUsers,
   auditLogs,
   onSeedBaseline,
+  onSeedTestCohort,
   onSetWorkerVerification,
   onModerateRequest,
   onToggleReviewVisibility,
 }: AdminConsoleViewProps) {
   const t = getTranslation(lang);
   const [seeding, setSeeding] = useState(false);
+  const [seedingCohort, setSeedingCohort] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   if (!user || user.role !== 'admin') {
@@ -73,22 +76,40 @@ export function AdminConsoleView({
           <p className="text-sm text-[#5e6d67] mt-1">{t.adminSub}</p>
         </div>
 
-        <button
-          type="button"
-          disabled={seeding}
-          onClick={async () => {
-            setSeeding(true);
-            try {
-              await onSeedBaseline();
-            } finally {
-              setSeeding(false);
-            }
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${seeding ? 'animate-spin' : ''}`} />
-          <span>{seeding ? 'Syncing...' : t.seedBaselineBtn}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            disabled={seedingCohort}
+            onClick={async () => {
+              setSeedingCohort(true);
+              try {
+                await onSeedTestCohort();
+              } finally {
+                setSeedingCohort(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#183c31] text-white text-xs font-semibold hover:bg-[#112c24] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>{seedingCohort ? 'Creating...' : t.seedTestCohortBtn}</span>
+          </button>
+          <button
+            type="button"
+            disabled={seeding}
+            onClick={async () => {
+              setSeeding(true);
+              try {
+                await onSeedBaseline();
+              } finally {
+                setSeeding(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#176b50] text-white text-xs font-semibold hover:bg-[#135942] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${seeding ? 'animate-spin' : ''}`} />
+            <span>{seeding ? 'Syncing...' : t.seedBaselineBtn}</span>
+          </button>
+        </div>
       </div>
 
       {/* Tabular KPI Strip */}
@@ -279,6 +300,46 @@ export function AdminConsoleView({
           </div>
         </section>
       </div>
+
+      {/* Registered Accounts Directory */}
+      <section className="bg-white border border-[#e5e6df] rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#e5e6df] flex items-center justify-between">
+          <h2 className="text-base font-bold text-[#172b26]">{t.registeredAccounts}</h2>
+          <span className="text-xs font-mono-tabular text-[#5e6d67]">{adminUsers.length} accounts</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#e5e6df] bg-[#f7f6f2] text-[#5e6d67]">
+                <th className="py-3 px-4 font-semibold">Name</th>
+                <th className="py-3 px-4 font-semibold">Role</th>
+                <th className="py-3 px-4 font-semibold">Email</th>
+                <th className="py-3 px-4 font-semibold">Area</th>
+                <th className="py-3 px-4 font-semibold">Phone</th>
+              </tr>
+            </thead>
+            <tbody>
+              {adminUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 px-4 text-center text-[#5e6d67]">
+                    No registered accounts found yet. Click &ldquo;{t.seedTestCohortBtn}&rdquo; above to add sample test Customers and Service Professionals.
+                  </td>
+                </tr>
+              ) : (
+                adminUsers.map((acct) => (
+                  <tr key={acct.uid} className="border-b border-[#eff0eb] hover:bg-[#f7f6f2]/60">
+                    <td className="py-3 px-4 font-semibold text-[#172b26]">{acct.name}</td>
+                    <td className="py-3 px-4 font-semibold text-[#176b50]">{formatRoleLabel(acct.role, lang)}</td>
+                    <td className="py-3 px-4 text-[#5e6d67] font-mono-tabular">{acct.email}</td>
+                    <td className="py-3 px-4 text-[#5e6d67]">{acct.area}</td>
+                    <td className="py-3 px-4 text-[#5e6d67] font-mono-tabular">{acct.phone || '—'}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {/* Audit Log */}
       <section className="bg-white border border-[#e5e6df] rounded-2xl overflow-hidden">

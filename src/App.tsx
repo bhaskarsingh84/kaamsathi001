@@ -14,6 +14,7 @@ import { auth, logOut, signInWithGoogle, testConnection } from './lib/firebase.t
 import {
   adminModerateRequest,
   adminSeedBaselineCatalog,
+  adminSeedTestCohort,
   adminSetWorkerVerification,
   adminToggleReviewVisibility,
   assignResponseToRequest,
@@ -566,6 +567,16 @@ function KaamSaathiApp() {
               const count = await adminSeedBaselineCatalog(user);
               await Promise.all([loadPublicData(true), loadUserScopedData(user)]);
               showToast(`Synced ${count} Gurugram baseline profiles to Firestore`);
+            }}
+            onSeedTestCohort={async () => {
+              if (!user) return;
+              const res = await adminSeedTestCohort(user);
+              await Promise.all([loadPublicData(true), loadUserScopedData(user)]);
+              showToast(
+                res.usersCreated + res.workersCreated + res.requestsCreated > 0
+                  ? `Created ${res.usersCreated} test accounts, ${res.workersCreated} Service Professionals, and ${res.requestsCreated} test requests`
+                  : 'Test Customers & Service Professionals are already in Firestore',
+              );
             }}
             onSetWorkerVerification={async (worker, status: VerificationStatus) => {
               if (!user) return;
